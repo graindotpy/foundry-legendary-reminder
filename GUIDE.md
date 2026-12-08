@@ -1,3 +1,8 @@
+---
+category: Running combat
+audience: GM
+---
+
 # Legendary Action Reminder
 
 After every turn in combat, sends you a private reminder of which creatures still have legendary actions to spend, and what those actions are.
