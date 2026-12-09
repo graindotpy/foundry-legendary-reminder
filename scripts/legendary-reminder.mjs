@@ -74,8 +74,8 @@ export function lairInitiative(actor) {
 
 /**
  * Whether a forward move in the turn order passes initiative count `count` (lair actions lose ties).
- * endedInit is the initiative of the combatant whose turn just ended (null at the very start of combat);
- * currentInit is the new combatant's. A new round also covers a count nobody reached last round
+ * endedInit is the initiative of the combatant whose turn just ended (-Infinity if it has none rolled, null if
+ * nobody's turn ended, as at the very start of combat); currentInit is the new combatant's (null if unrolled). A new round also covers a count nobody reached last round
  * (everyone's initiative was at or above it) and a count above the new round's first combatant.
  */
 export function passesCount(count, { endedInit, currentInit, newRound }) {
@@ -127,7 +127,9 @@ async function remindLegendary(combat, endedId) {
 
 /** The move in the turn order an update made, read before any await (the combat can move on meanwhile). */
 function turnSpan(combat, endedId, newRound) {
-  return { endedInit: combat.combatants.get(endedId)?.initiative ?? null, currentInit: combat.combatant?.initiative ?? null, newRound };
+  // Unrolled combatants sort last, so one whose turn ended sits below every count; null means nobody's turn ended.
+  const ended = combat.combatants.get(endedId);
+  return { endedInit: ended ? (ended.initiative ?? -Infinity) : null, currentInit: combat.combatant?.initiative ?? null, newRound };
 }
 
 async function remindLair(combat, span) {

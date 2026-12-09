@@ -67,4 +67,7 @@ test("count 20 is passed after the last creature at 20 or above (losing ties)", 
   assert.equal(pass(null, 12, true), true);
   // Combatants with no initiative sort last.
   assert.equal(pass(22, null), true);
+  assert.equal(pass(-Infinity, null), false, "moving between unrolled combatants passes nothing again");
+  assert.equal(pass(-Infinity, 25, true), false, "new round after an unrolled combatant, first above 20");
+  assert.equal(pass(-Infinity, 15, true), true);
 });
