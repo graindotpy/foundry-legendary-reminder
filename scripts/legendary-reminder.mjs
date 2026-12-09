@@ -125,9 +125,12 @@ async function remindLegendary(combat, endedId) {
   });
 }
 
-async function remindLair(combat, endedId, newRound) {
-  const ended = combat.combatants.get(endedId);
-  const span = { endedInit: ended?.initiative ?? null, currentInit: combat.combatant?.initiative ?? null, newRound };
+/** The move in the turn order an update made, read before any await (the combat can move on meanwhile). */
+function turnSpan(combat, endedId, newRound) {
+  return { endedInit: combat.combatants.get(endedId)?.initiative ?? null, currentInit: combat.combatant?.initiative ?? null, newRound };
+}
+
+async function remindLair(combat, span) {
   const firstTime = !regionalShown.has(combat.id);
   const seen = new Set();
   const rows = [];
@@ -172,7 +175,9 @@ Hooks.on("updateCombat", async (combat, changed, options) => {
   // Starting the combat ends nobody's turn, whatever was remembered from before it started.
   const ended = newRound && combat.round <= 1 ? null : endedId;
 
+  const span = turnSpan(combat, ended, newRound);
+
   // Legendary actions come at the end of the turn that just ended, then the lair acts if its count was passed.
   if (ended && game.settings.get(MOD, "enabled")) await remindLegendary(combat, ended);
-  if (game.settings.get(MOD, "lairEnabled")) await remindLair(combat, ended, newRound);
+  if (game.settings.get(MOD, "lairEnabled")) await remindLair(combat, span);
 });
