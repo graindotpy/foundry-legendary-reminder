@@ -1,8 +1,8 @@
 {
   "id": "legendary-reminder",
   "title": "[Grainserver] Legendary Action Reminder",
-  "description": "After each turn in combat, whispers the GM which creatures can take legendary actions and how many uses they have left.",
-  "version": "0.1.1",
+  "description": "After each turn in combat, whispers the GM which creatures can take legendary actions and how many uses they have left, and on initiative count 20 reminds the GM of lair actions.",
+  "version": "0.2.0",
   "authors": [{ "name": "Adam" }],
   "compatibility": { "minimum": "13", "verified": "13.351", "maximum": "13" },
   "relationships": {
