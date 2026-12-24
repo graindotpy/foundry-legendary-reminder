@@ -7,8 +7,10 @@
  * Creates the instance on first use (a copy of the test world, with the FoundryKeeper module removed so
  * nothing talks to LegendKeeper), links this checkout in as the legendary-reminder module, holds the instance's
  * test lock, runs the checks in a headless Chrome as GM user claude2, then stops the server again.
+ * For Foundry v14, set FK_LIVE_HOME to the v14 home (live-test-v14).
  *
  * Env: FK_LIVE_HOME, FOUNDRY_USER (default claude2), HEADED=1, KEEP_UP=1 (leave the server running),
+ *      EXPECT_FOUNDRY / EXPECT_DND5E (exact versions the instance must be running, e.g. 14.371 / 6.1.2),
  *      SHOTS (screenshot folder, default <FK_LIVE_HOME>/legendary-reminder-shots).
  */
 import { spawnSync } from "node:child_process";
@@ -59,8 +61,8 @@ const cleanUp = () => {
   if ( cleaned ) return; cleaned = true;
   rmSync(lockFile, { force: true });
   if ( process.env.KEEP_UP ) { console.log("KEEP_UP set: server left running (stop with fk-live down)"); return; }
+  // Only our own instance: `fk-live down` would also stop other threads' idle ones.
   try { fk("stop", NAME); } catch (e) { console.error(e.message); }
-  try { fk("down"); } catch (e) { console.error(e.message); }
 };
 process.on("exit", cleanUp);
 process.on("SIGINT", () => process.exit(130));
@@ -85,10 +87,17 @@ try {
   let phase = "login";
   page.on("pageerror", e => errors.push(`[${phase}] ${e.stack ?? e}`));
   page.on("console", m => { if ( (m.type() === "error") && /legendary-reminder/i.test(m.text()) ) errors.push(m.text()); });
+  // Foundry and dnd5e log deprecated API use as warnings whose stack names the calling script.
+  const deprecations = [];
+  page.on("console", m => {
+    if ( m.type() !== "warning" || !/deprecat|backwards-compatible|since version/i.test(m.text()) ) return;
+    deprecations.push({ ours: /modules\/legendary-reminder\//i.test(`${m.text()} ${m.location()?.url ?? ""}`), text: `[${phase}] ${m.text()}` });
+  });
 
   const login = async () => {
     await page.goto(`${URL_}/join`);
-    await page.selectOption('select[name="userid"]', { label: USER });
+    // v13 names the field userid, v14 userId.
+    await page.selectOption('select[name="userid"], select[name="userId"]', { label: USER });
     await page.click('button[name="join"]');
     await page.waitForFunction(() => window.game?.ready === true, null, { timeout: 120000 });
   };
@@ -108,6 +117,15 @@ try {
     settings: [game.settings.get(MOD, "enabled"), game.settings.get(MOD, "lairEnabled")],
   }), MOD);
   console.log("versions", versions);
+  if ( process.env.EXPECT_FOUNDRY ) check(`runs on Foundry ${process.env.EXPECT_FOUNDRY}`, versions.foundry === process.env.EXPECT_FOUNDRY, versions.foundry);
+  if ( process.env.EXPECT_DND5E ) check(`runs on dnd5e ${process.env.EXPECT_DND5E}`, versions.dnd5e === process.env.EXPECT_DND5E, versions.dnd5e);
+  check("title has the [Grainserver] prefix", versions.title === "[Grainserver] Legendary Action Reminder", versions.title);
+  const gpu = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unknown";
+  });
+  console.log("graphics card:", gpu);
   check("module active", versions.active === true);
   check("both reminders on by default", JSON.stringify(versions.settings) === "[true,true]", JSON.stringify(versions.settings));
 
@@ -179,6 +197,7 @@ try {
           turn: game.combat.combatant?.name, round: game.combat.round,
           lair: fresh.map(m => ({ text: m.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), whisper: m.whisper, html: m.content })),
           leg: lr.legCards().filter(m => !legBefore.has(m.id)).length,
+          legText: lr.legCards().filter(m => !legBefore.has(m.id)).map(m => m.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()).join(" | "),
         };
       },
     };
@@ -246,12 +265,70 @@ try {
   r = await step("next");
   check("setting back on: lair card again", only(r, "Dragon"), JSON.stringify(r.lair.map(l => l.text)));
 
+  phase = "legendary card";
+  // Fresh combat: the dragon's card shows uses, action names and costs, and follows a use spent through dnd5e.
+  await page.evaluate(async () => {
+    await game.actors.getName("LR Dragon").update({ "system.resources.legact.spent": 0 });
+    await lr.combat({ "Hero A": 25, "Hero B": 22, "Dragon": 15, "Hero C": 10 });
+  });
+  await step("start");
+  r = await step("next");
+  check("legendary card lists uses, actions and costs", r.leg === 1 && /Hero A's turn just ended/.test(r.legText)
+    && r.legText.includes("3 of 3 left") && r.legText.includes("Tail Attack, Wing Attack (costs 2)") && !r.legText.includes("Bite"), r.legText);
+  const spent = await page.evaluate(async () => {
+    const dragon = game.actors.getName("LR Dragon");
+    const activity = [...dragon.items.getName("Wing Attack").system.activities][0];
+    await activity.use({ consume: { action: true } }, { configure: false }, { create: false });
+    await lr.settle();
+    return dragon.system.resources.legact.spent;
+  });
+  check("using Wing Attack through dnd5e spends 2 uses", spent === 2, String(spent));
+  r = await step("next");
+  check("the next card shows 1 of 3 left", r.leg === 1 && r.legText.includes("1 of 3 left"), r.legText);
+  r = await step("next");
+  check("no legendary card after the dragon's own turn", r.leg === 0 && r.turn === "Hero C", JSON.stringify(r));
+  r = await step("next");
+  check("uses are back to 3 of 3 after the dragon's turn", r.leg === 1 && r.legText.includes("3 of 3 left"), r.legText);
+  await page.evaluate(() => game.actors.getName("LR Dragon").toggleStatusEffect("stunned", { active: true }));
+  r = await step("next");
+  check("a stunned dragon is not on the legendary card", r.turn === "Hero B" && r.leg === 0, JSON.stringify(r));
+  r = await step("next");
+  check("a stunned dragon gets no lair card when count 20 passes", r.turn === "Dragon" && r.leg === 0 && r.lair.length === 0, JSON.stringify(r));
+  await page.evaluate(() => game.actors.getName("LR Dragon").toggleStatusEffect("stunned", { active: false }));
+  await step("next");
+  await page.evaluate(() => game.settings.set("legendary-reminder", "enabled", false));
+  r = await step("next");
+  check("setting off: no legendary card", r.round === 3 && r.turn === "Hero A" && r.leg === 0, JSON.stringify(r));
+  await page.evaluate(() => game.settings.set("legendary-reminder", "enabled", true));
+  r = await step("next");
+  check("setting back on: legendary card again", r.turn === "Hero B" && r.leg === 1, JSON.stringify(r));
+
+  phase = "rendered card";
+  // The card as Foundry draws it: links resolved, styling kept.
+  await page.evaluate(() => ui.sidebar?.changeTab?.("chat", "primary"));
+  await page.waitForTimeout(500);
+  const drawn = await page.evaluate(() => {
+    const look = m => {
+      const el = [...document.querySelectorAll(`[data-message-id="${m?.id}"]`)].at(-1);
+      const box = el?.querySelector(".message-content > div");
+      return { links: el?.querySelectorAll("a.content-link:not(.broken)").length ?? 0, broken: el?.querySelectorAll("a.broken").length ?? 0,
+        border: box ? getComputedStyle(box).borderLeftWidth : null, raw: el?.textContent.includes("@UUID") ?? null };
+    };
+    return { leg: look(lr.legCards().at(-1)), lair: look(lr.lairCards().at(-1)) };
+  });
+  for ( const [k, d] of Object.entries(drawn) ) check(`${k} card draws its links and border`,
+    d.links > 0 && d.broken === 0 && d.border === "4px" && d.raw === false, JSON.stringify(d));
+
   // Show the chat for a screenshot.
   await page.evaluate(() => ui.sidebar?.changeTab?.("chat", "primary"));
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(SHOTS, "2-chat.png") });
 
   check("no page errors", errors.length === 0, errors.join("\n"));
+  const ours = deprecations.filter(d => d.ours);
+  check("the module uses nothing Foundry or dnd5e has deprecated", ours.length === 0, ours.map(d => d.text).join("\n"));
+  console.log(`deprecation warnings from anything else: ${deprecations.length - ours.length}`);
+  for ( const d of deprecations.filter(d => !d.ours) ) console.log(`  ${d.text.split("\n").slice(0, 3).join(" | ").slice(0, 400)}`);
 
   await page.evaluate(async () => {
     for ( const c of game.combats.filter(c => c.getFlag("world", "lrTest")) ) await c.delete();

@@ -2,11 +2,11 @@
   "id": "legendary-reminder",
   "title": "[Grainserver] Legendary Action Reminder",
   "description": "After each turn in combat, whispers the GM which creatures can take legendary actions and how many uses they have left, and on initiative count 20 reminds the GM of lair actions.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "authors": [{ "name": "Adam" }],
-  "compatibility": { "minimum": "13", "verified": "13.351", "maximum": "13" },
+  "compatibility": { "minimum": "13", "verified": "14.371", "maximum": "14" },
   "relationships": {
-    "systems": [{ "id": "dnd5e", "type": "system", "compatibility": { "minimum": "5.0.0", "verified": "5.3.3" } }]
+    "systems": [{ "id": "dnd5e", "type": "system", "compatibility": { "minimum": "5.0.0", "verified": "6.1.2" } }]
   },
   "esmodules": ["scripts/legendary-reminder.mjs"],
   "url": "https://github.com/graindotpy/foundry-legendary-reminder",
