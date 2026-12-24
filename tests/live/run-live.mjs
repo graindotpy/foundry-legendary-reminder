@@ -7,6 +7,7 @@
  * Creates the instance on first use (a copy of the test world, with the FoundryKeeper module removed so
  * nothing talks to LegendKeeper), links this checkout in as the legendary-reminder module, holds the instance's
  * test lock, runs the checks in a headless Chrome as GM user claude2, then stops the server again.
+ * For Foundry v14, set FK_LIVE_HOME to the v14 home (live-test-v14).
  *
  * Env: FK_LIVE_HOME, FOUNDRY_USER (default claude2), HEADED=1, KEEP_UP=1 (leave the server running),
  *      EXPECT_FOUNDRY / EXPECT_DND5E (exact versions the instance must be running, e.g. 14.371 / 6.1.2),
@@ -60,8 +61,8 @@ const cleanUp = () => {
   if ( cleaned ) return; cleaned = true;
   rmSync(lockFile, { force: true });
   if ( process.env.KEEP_UP ) { console.log("KEEP_UP set: server left running (stop with fk-live down)"); return; }
+  // Only our own instance: `fk-live down` would also stop other threads' idle ones.
   try { fk("stop", NAME); } catch (e) { console.error(e.message); }
-  try { fk("down"); } catch (e) { console.error(e.message); }
 };
 process.on("exit", cleanUp);
 process.on("SIGINT", () => process.exit(130));
@@ -86,10 +87,17 @@ try {
   let phase = "login";
   page.on("pageerror", e => errors.push(`[${phase}] ${e.stack ?? e}`));
   page.on("console", m => { if ( (m.type() === "error") && /legendary-reminder/i.test(m.text()) ) errors.push(m.text()); });
+  // Foundry and dnd5e log deprecated API use as warnings whose stack names the calling script.
+  const deprecations = [];
+  page.on("console", m => {
+    if ( m.type() !== "warning" || !/deprecat|backwards-compatible|since version/i.test(m.text()) ) return;
+    deprecations.push({ ours: /modules\/legendary-reminder\//i.test(`${m.text()} ${m.location()?.url ?? ""}`), text: `[${phase}] ${m.text()}` });
+  });
 
   const login = async () => {
     await page.goto(`${URL_}/join`);
-    await page.selectOption('select[name="userid"]', { label: USER });
+    // v13 names the field userid, v14 userId.
+    await page.selectOption('select[name="userid"], select[name="userId"]', { label: USER });
     await page.click('button[name="join"]');
     await page.waitForFunction(() => window.game?.ready === true, null, { timeout: 120000 });
   };
@@ -283,12 +291,17 @@ try {
   check("uses are back to 3 of 3 after the dragon's turn", r.leg === 1 && r.legText.includes("3 of 3 left"), r.legText);
   await page.evaluate(() => game.actors.getName("LR Dragon").toggleStatusEffect("stunned", { active: true }));
   r = await step("next");
-  check("a stunned dragon gets no reminder", r.leg === 0 && r.lair.length === 0, JSON.stringify(r));
+  check("a stunned dragon is not on the legendary card", r.turn === "Hero B" && r.leg === 0, JSON.stringify(r));
+  r = await step("next");
+  check("a stunned dragon gets no lair card when count 20 passes", r.turn === "Dragon" && r.leg === 0 && r.lair.length === 0, JSON.stringify(r));
   await page.evaluate(() => game.actors.getName("LR Dragon").toggleStatusEffect("stunned", { active: false }));
+  await step("next");
   await page.evaluate(() => game.settings.set("legendary-reminder", "enabled", false));
   r = await step("next");
-  check("setting off: no legendary card", r.leg === 0, JSON.stringify(r));
+  check("setting off: no legendary card", r.round === 3 && r.turn === "Hero A" && r.leg === 0, JSON.stringify(r));
   await page.evaluate(() => game.settings.set("legendary-reminder", "enabled", true));
+  r = await step("next");
+  check("setting back on: legendary card again", r.turn === "Hero B" && r.leg === 1, JSON.stringify(r));
 
   phase = "rendered card";
   // The card as Foundry draws it: links resolved, styling kept.
@@ -312,6 +325,10 @@ try {
   await page.screenshot({ path: join(SHOTS, "2-chat.png") });
 
   check("no page errors", errors.length === 0, errors.join("\n"));
+  const ours = deprecations.filter(d => d.ours);
+  check("the module uses nothing Foundry or dnd5e has deprecated", ours.length === 0, ours.map(d => d.text).join("\n"));
+  console.log(`deprecation warnings from anything else: ${deprecations.length - ours.length}`);
+  for ( const d of deprecations.filter(d => !d.ours) ) console.log(`  ${d.text.split("\n").slice(0, 3).join(" | ").slice(0, 400)}`);
 
   await page.evaluate(async () => {
     for ( const c of game.combats.filter(c => c.getFlag("world", "lrTest")) ) await c.delete();
