@@ -34,4 +34,4 @@ Under **Configure Settings → [Grainserver] Legendary Action Reminder**:
 
 - Only the GM sees the reminders; players never do.
 - It never changes anything on the creatures. It only reminds you.
-- It needs the D&D 5e system.
+- It needs the D&D 5e system, and works on Foundry 13 and 14.

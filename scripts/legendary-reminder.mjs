@@ -1,10 +1,10 @@
 /**
- * Legendary Action Reminder (Foundry v13, dnd5e 5.x)
+ * Legendary Action Reminder (Foundry v13 and v14, dnd5e 5.x and 6.x)
  * Legendary actions are taken immediately after another creature's turn. Whenever a combat turn ends,
  * this whispers the GM a short card listing every creature in the combat (other than the one whose turn
  * just ended) that still has legendary action uses, how many are left, and which actions it can take.
  *
- * Lair actions happen on initiative count 20 (losing ties) each round. dnd5e 5.x stores a creature's lair
+ * Lair actions happen on initiative count 20 (losing ties) each round. dnd5e stores a creature's lair
  * (resources.lair: value / initiative / inside) but does nothing at that count, so when the turn order
  * passes a creature's lair initiative this whispers the GM its lair actions, and its regional effects on
  * the first lair reminder of a combat.

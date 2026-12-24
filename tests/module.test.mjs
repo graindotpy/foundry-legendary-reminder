@@ -15,6 +15,17 @@ test("module.json keeps the installed id and has the Grainserver title and relea
   assert.match(manifest.download, /\/legendary-reminder\.zip$/);
 });
 
+test("one release installs on both Foundry v13 and v14", () => {
+  const { minimum, verified, maximum } = manifest.compatibility;
+  assert.equal(minimum, "13");
+  assert.equal(maximum, "14");
+  assert.match(verified, /^14\./);
+  // dnd5e 5.x (Foundry v13) and 6.x (v14): no upper limit on the system.
+  const system = manifest.relationships.systems.find((s) => s.id === "dnd5e").compatibility;
+  assert.equal(system.minimum, "5.0.0");
+  assert.equal(system.maximum, undefined);
+});
+
 const once = [], on = [], settings = [];
 globalThis.Hooks = { once: (name, fn) => once.push([name, fn]), on: (name) => on.push(name) };
 globalThis.game = { settings: { register: (ns, key, data) => settings.push([`${ns}.${key}`, data]) } };
